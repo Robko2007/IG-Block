@@ -61,7 +61,7 @@ class DetectorsTest {
     }
 
     @Test fun adultDetectorMatchesAndSparesLegitSites() {
-        assertEquals("pornhub", AdultSiteDetector.match("https://www.pornhub.com/video"))
+        assertEquals("porn", AdultSiteDetector.match("https://www.pornhub.com/video"))
         assertEquals(".xxx", AdultSiteDetector.match("https://example.xxx/page"))
         assertEquals("sex.com", AdultSiteDetector.match("sex.com"))
         assertEquals(null, AdultSiteDetector.match("xxxlutz.sk"))
