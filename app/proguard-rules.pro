@@ -1,0 +1,5 @@
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-keep class com.focuslock.app.service.BlockerAccessibilityService { *; }
+-keep class com.focuslock.app.admin.AdminReceiver { *; }
+-keep class com.focuslock.app.receiver.BootReceiver { *; }

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Focus Lock</string>
+    <string name="accessibility_description">Focus Lock watches Instagram and YouTube screens to keep you in Instagram DMs only and out of YouTube Shorts. It reads on-screen view identifiers and labels locally on your device, never records or transmits them, and also guards its own settings while a strict lock is active.</string>
+</resources>
