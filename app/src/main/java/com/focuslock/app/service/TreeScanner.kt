@@ -6,26 +6,36 @@ import android.view.accessibility.AccessibilityNodeInfo
 fun AccessibilityNodeInfo.recycleCompat() = recycle()
 
 object TreeScanner {
-    /** Walks the tree (bounded) and records ids / labels / selection. The root is NOT recycled. */
-    fun scan(root: AccessibilityNodeInfo, maxNodes: Int = 700): TreeSnapshot {
+    /**
+     * Walks the VISIBLE part of the tree (bounded). Invisible subtrees (e.g. off-screen pager pages) are skipped,
+     * which is both faster and avoids false matches. The root is NOT recycled.
+     */
+    fun scan(root: AccessibilityNodeInfo, maxNodes: Int = 450): TreeSnapshot {
         val out = ArrayList<NodeInfo>()
-        val stack = ArrayDeque<AccessibilityNodeInfo>()
-        stack.addLast(root)
+        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, String?>>()
+        stack.addLast(root to null)
         while (stack.isNotEmpty() && out.size < maxNodes) {
-            val n = stack.removeLast()
+            val (n, parentId) = stack.removeLast()
+            if (n !== root && !n.isVisibleToUser) {
+                n.recycleCompat()
+                continue
+            }
+            val id = n.viewIdResourceName?.substringAfter(":id/")
             out.add(
                 NodeInfo(
-                    id = n.viewIdResourceName?.substringAfter(":id/"),
+                    id = id,
                     cls = n.className?.toString(),
                     text = n.text?.toString(),
                     desc = n.contentDescription?.toString(),
                     selected = n.isSelected,
+                    parentId = parentId,
                 )
             )
-            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+            val childParent = id ?: parentId
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it to childParent) }
             if (n !== root) n.recycleCompat()
         }
-        stack.forEach { if (it !== root) it.recycleCompat() }
+        stack.forEach { if (it.first !== root) it.first.recycleCompat() }
         return TreeSnapshot(out)
     }
 

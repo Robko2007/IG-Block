@@ -6,12 +6,23 @@ data class NodeInfo(
     val text: String?,
     val desc: String?,
     val selected: Boolean,
+    val parentId: String? = null,
 )
 
 /** Pure-Kotlin snapshot of an accessibility tree (unit-testable, no Android types). */
 class TreeSnapshot(val nodes: List<NodeInfo>) {
     val ids: Set<String> by lazy { nodes.mapNotNull { it.id }.toSet() }
     val selectedIds: Set<String> by lazy { nodes.filter { it.selected }.mapNotNull { it.id }.toSet() }
+    /** Selected tabs: the *_tab node itself or its parent when only a child (tab_icon) is marked selected. */
+    val selectedTabs: Set<String> by lazy {
+        nodes.filter { it.selected }.mapNotNull { n ->
+            when {
+                n.id?.endsWith("_tab") == true -> n.id
+                n.parentId?.endsWith("_tab") == true -> n.parentId
+                else -> null
+            }
+        }.toSet()
+    }
     val selectedLabels: Set<String> by lazy {
         nodes.filter { it.selected }.flatMap { listOf(it.text, it.desc) }
             .mapNotNull { it?.trim()?.lowercase()?.takeIf { s -> s.isNotEmpty() } }.toSet()

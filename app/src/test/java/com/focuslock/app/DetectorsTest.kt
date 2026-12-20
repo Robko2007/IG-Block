@@ -30,6 +30,15 @@ class DetectorsTest {
         assertTrue(v is Verdict.Block)
     }
 
+    @Test fun instagramChildSelectedMeansTabSelected() {
+        val home = TreeSnapshot(listOf(n("feed_tab", desc = "Domov"), NodeInfo("tab_icon", null, null, null, true, "feed_tab")))
+        assertTrue(InstagramDetector.evaluate(home) is Verdict.Block)
+        val reels = TreeSnapshot(listOf(n("clips_tab", sel = true), n("direct_inbox_action_bar")))
+        assertTrue(InstagramDetector.evaluate(reels) is Verdict.Block)
+        val dm = TreeSnapshot(listOf(n("direct_tab"), NodeInfo("tab_icon", null, null, null, true, "direct_tab")))
+        assertTrue(InstagramDetector.evaluate(dm) is Verdict.Allow)
+    }
+
     @Test fun youtubeShortsPlayerBlocked() {
         val v = YouTubeDetector.evaluate(TreeSnapshot(listOf(n("reel_player_page_container"))), null)
         assertTrue(v is Verdict.Block)

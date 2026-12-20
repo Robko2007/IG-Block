@@ -25,12 +25,21 @@ object InstagramDetector {
     private val HOME = setOf("home", "domov")
     private val DM_DESCS = setOf("messenger", "direct", "messages", "message", "inbox", "správy", "správa")
 
+    private val STRONG_DM = listOf("row_thread_composer", "direct_thread", "message_composer")
+
     fun evaluate(s: TreeSnapshot): Verdict {
-        s.firstIdContaining(DM_MARKERS)?.let { return Verdict.Allow("dm:$it") }
+        // 1) an opened conversation is always allowed
+        s.firstIdContaining(STRONG_DM)?.let { return Verdict.Allow("dm-thread:$it") }
+        // 2) bottom tab bar: the selected tab decides (Instagram marks the child 'tab_icon' as selected)
+        val tabs = s.selectedTabs
+        if ("direct_tab" in tabs) return Verdict.Allow("direct_tab")
+        if ("clips_tab" in tabs) return Verdict.Block("Reels tab", "clips_tab")
+        if ("search_tab" in tabs) return Verdict.Block("Explore/Search", "search_tab")
+        if ("feed_tab" in tabs) return Verdict.Block("Home feed", "feed_tab")
+        // 3) full-screen viewers (tab bar hidden)
         s.firstIdContaining(VIEWER_MARKERS)?.let { return Verdict.Block("Reels/Stories viewer", it) }
-        if ("clips_tab" in s.selectedIds || s.selectedLabels.any { it in REELS }) return Verdict.Block("Reels tab", "clips_tab")
-        if ("search_tab" in s.selectedIds || s.selectedLabels.any { it in EXPLORE }) return Verdict.Block("Explore/Search", "search_tab")
-        if ("feed_tab" in s.selectedIds || s.selectedLabels.any { it in HOME }) return Verdict.Block("Home feed", "feed_tab")
+        // 4) inbox / other DM screens
+        s.firstIdContaining(DM_MARKERS)?.let { return Verdict.Allow("dm:$it") }
         return Verdict.Unknown
     }
 

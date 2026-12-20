@@ -23,15 +23,15 @@ class BlockerAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile var instance: BlockerAccessibilityService? = null
-        private const val SCAN_THROTTLE_MS = 250L
+        private const val SCAN_THROTTLE_MS = 120L
         private const val TICK_MS = 30_000L
     }
 
     private lateinit var lm: LockManager
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val igGuard = RedirectGuard()
-    private val ytGuard = RedirectGuard()
+    private val igGuard = RedirectGuard(minGapMs = 700)
+    private val ytGuard = RedirectGuard(minGapMs = 700)
     private val wdGuard = RedirectGuard(minGapMs = 1500, maxActions = 30, windowMs = 10_000)
     private var lastScan = 0L
     private var lastInfoLog = 0L
@@ -71,7 +71,7 @@ class BlockerAccessibilityService : AccessibilityService() {
             // trailing-edge rescan so the last change in a burst is never missed
             rescanPkg = pkg
             handler.removeCallbacks(rescan)
-            handler.postDelayed(rescan, 300)
+            handler.postDelayed(rescan, 150)
             return
         }
         lastScan = now
