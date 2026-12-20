@@ -44,7 +44,7 @@ object InstagramDetector {
     }
 
     fun isDmEntry(id: String?, desc: String?): Boolean =
-        (id != null && (id.contains("inbox_button") || id.contains("action_bar_inbox"))) ||
+        (id != null && (id == "direct_tab" || id.contains("inbox_button") || id.contains("action_bar_inbox"))) ||
             (desc != null && desc.trim().lowercase() in DM_DESCS)
 }
 

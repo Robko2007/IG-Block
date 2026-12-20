@@ -30,11 +30,13 @@ class BlockerAccessibilityService : AccessibilityService() {
     private lateinit var lm: LockManager
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val igGuard = RedirectGuard(minGapMs = 700)
+    // Instagram redirects are harmless (tap the DM tab), so no cooldown: you are ALWAYS sent back to DMs.
+    private val igGuard = RedirectGuard(minGapMs = 350, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
     private val ytGuard = RedirectGuard(minGapMs = 700)
     private val wdGuard = RedirectGuard(minGapMs = 1500, maxActions = 30, windowMs = 10_000)
     private var lastScan = 0L
     private var lastInfoLog = 0L
+    private var lastToast = 0L
     private var rescanPkg: String? = null
     private val appLabel by lazy { getString(R.string.app_name).lowercase() }
 
@@ -101,22 +103,25 @@ class BlockerAccessibilityService : AccessibilityService() {
     // ---- Instagram: DM only --------------------------------------------------------------------
     private fun handleInstagram(snap: TreeSnapshot) {
         val v = InstagramDetector.evaluate(snap) as? Verdict.Block ?: return
+        // Never use BACK/HOME here: BACK on a main tab closes Instagram. Alternate tap-DM-tab and DM intent.
         redirect(
             Pkg.INSTAGRAM, igGuard, v, snap, "Instagram: DMs only",
             listOf(
                 { clickDmEntry() || openDmIntent() },
-                { openDmIntent() || back() },
-                { back() },
-            )
+                { openDmIntent() || clickDmEntry() },
+            ),
+            cycle = true,
         )
     }
 
     private fun clickDmEntry(): Boolean {
         val root = rootInActiveWindow ?: return false
         return try {
-            val n = TreeScanner.find(root) {
-                InstagramDetector.isDmEntry(it.viewIdResourceName, it.contentDescription?.toString())
-            } ?: return false
+            val n = TreeScanner.find(root) { it.viewIdResourceName?.endsWith(":id/direct_tab") == true }
+                ?: TreeScanner.find(root) {
+                    InstagramDetector.isDmEntry(it.viewIdResourceName, it.contentDescription?.toString())
+                }
+                ?: return false
             TreeScanner.click(n)
         } finally {
             root.recycleCompat()
@@ -171,7 +176,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     // ---- shared redirect ------------------------------------------------------------------------
     private fun redirect(
         pkg: String, guard: RedirectGuard, v: Verdict.Block, snap: TreeSnapshot,
-        toast: String, steps: List<() -> Boolean>,
+        toast: String, steps: List<() -> Boolean>, cycle: Boolean = false,
     ) {
         when (guard.tryAcquire(SystemClock.elapsedRealtime())) {
             RedirectGuard.Result.DEBOUNCED, RedirectGuard.Result.COOLDOWN -> { EventLog.countDebounce(); return }
@@ -181,11 +186,15 @@ class BlockerAccessibilityService : AccessibilityService() {
             }
             RedirectGuard.Result.GO -> Unit
         }
-        val step = guard.attempt.coerceAtMost(steps.lastIndex)
+        val step = if (cycle) guard.attempt % steps.size else guard.attempt.coerceAtMost(steps.lastIndex)
         val ok = runCatching { steps[step]() }.getOrDefault(false)
         guard.bump()
         EventLog.add(pkg, "REDIRECT", "${v.surface} (${v.evidence}) step=$step ok=$ok | ${snap.sample()}")
-        if (lm.toastEnabled) Toast.makeText(applicationContext, toast, Toast.LENGTH_SHORT).show()
+        val nowT = SystemClock.elapsedRealtime()
+        if (lm.toastEnabled && nowT - lastToast > 3000) {
+            lastToast = nowT
+            Toast.makeText(applicationContext, toast, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun back() = performGlobalAction(GLOBAL_ACTION_BACK)
