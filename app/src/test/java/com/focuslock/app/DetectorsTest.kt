@@ -1,5 +1,6 @@
 package com.focuslock.app
 
+import com.focuslock.app.service.AdultSiteDetector
 import com.focuslock.app.service.InstagramDetector
 import com.focuslock.app.service.NodeInfo
 import com.focuslock.app.service.RedirectGuard
@@ -57,6 +58,15 @@ class DetectorsTest {
     @Test fun watchdogIgnoresOtherApps() {
         val s = TreeSnapshot(listOf(n(text = "Some App"), n(text = "Uninstall")))
         assertEquals(false, WatchdogRules.shouldIntervene(s, "focus lock"))
+    }
+
+    @Test fun adultDetectorMatchesAndSparesLegitSites() {
+        assertEquals("pornhub", AdultSiteDetector.match("https://www.pornhub.com/video"))
+        assertEquals(".xxx", AdultSiteDetector.match("https://example.xxx/page"))
+        assertEquals("sex.com", AdultSiteDetector.match("sex.com"))
+        assertEquals(null, AdultSiteDetector.match("xxxlutz.sk"))
+        assertEquals(null, AdultSiteDetector.match("essex.com"))
+        assertEquals(null, AdultSiteDetector.match("wikipedia.org"))
     }
 
     @Test fun guardDebouncesAndTrips() {

@@ -37,6 +37,7 @@ fun DashboardScreen(
     state: UiState,
     onIg: (Boolean) -> Unit,
     onYt: (Boolean) -> Unit,
+    onAdult: (Boolean) -> Unit,
     onToast: (Boolean) -> Unit,
     onLock: () -> Unit,
     onGuide: () -> Unit,
@@ -81,6 +82,7 @@ fun DashboardScreen(
             }
             item { ToggleCard("Instagram: DM-only", "Reels, Stories, Explore and the home feed send you back to Direct.", state.instagram, lock.active, onIg) }
             item { ToggleCard("YouTube: No Shorts", "Shorts players are closed and you are returned to Home.", state.youtube, lock.active, onYt) }
+            item { ToggleCard("Adult sites blocker", "Adult domains and keywords in browser address bars are replaced with a safe page.", state.adult, lock.active, onAdult) }
             item {
                 SoftCard {
                     Text("Health", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)

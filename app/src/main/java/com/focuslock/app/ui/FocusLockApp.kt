@@ -30,7 +30,7 @@ fun FocusLockApp(vm: MainViewModel = viewModel()) {
             composable("dashboard") {
                 DashboardScreen(
                     state,
-                    onIg = vm::setInstagram, onYt = vm::setYoutube, onToast = vm::setToast,
+                    onIg = vm::setInstagram, onYt = vm::setYoutube, onAdult = vm::setAdult, onToast = vm::setToast,
                     onLock = { nav.navigate("lock") },
                     onGuide = { nav.navigate("guide") },
                     onLogs = { nav.navigate("logs") },

@@ -44,6 +44,7 @@ class LockManager private constructor(private val app: Context) {
     // ---- toggles -------------------------------------------------------------------------------
     val instagramEnabled: Boolean get() = prefs.getBoolean(K_IG, true)
     val youtubeEnabled: Boolean get() = prefs.getBoolean(K_YT, true)
+    val adultEnabled: Boolean get() = prefs.getBoolean(K_ADULT, true)
     val toastEnabled: Boolean get() = prefs.getBoolean(K_TOAST, true)
     var onboarded: Boolean
         get() = prefs.getBoolean(K_ONBOARDED, false)
@@ -52,6 +53,7 @@ class LockManager private constructor(private val app: Context) {
     /** Disabling is refused while a lock is active. Returns false when refused. */
     fun setInstagramEnabled(v: Boolean): Boolean = setToggle(K_IG, v)
     fun setYoutubeEnabled(v: Boolean): Boolean = setToggle(K_YT, v)
+    fun setAdultEnabled(v: Boolean): Boolean = setToggle(K_ADULT, v)
     fun setToastEnabled(v: Boolean) = prefs.edit().putBoolean(K_TOAST, v).apply()
 
     private fun setToggle(key: String, v: Boolean): Boolean = synchronized(lock) {
@@ -194,6 +196,7 @@ class LockManager private constructor(private val app: Context) {
         private const val K_TAMPER = "tamper"
         private const val K_IG = "ig_enabled"
         private const val K_YT = "yt_enabled"
+        private const val K_ADULT = "adult_enabled"
         private const val K_TOAST = "toast_enabled"
         private const val K_ONBOARDED = "onboarded"
 

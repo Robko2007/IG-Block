@@ -52,7 +52,7 @@ fun LockSetupScreen(state: UiState, onStart: (Long) -> Unit, onBack: () -> Unit)
 
     val duration = (preset.ms ?: (days * 86_400_000L + hours * 3_600_000L)).coerceAtMost(LockManager.MAX_MS)
     val valid = duration >= 3_600_000L
-    val ready = state.accessibility && (state.instagram || state.youtube) && ack && valid && !state.lock.active
+    val ready = state.accessibility && (state.instagram || state.youtube || state.adult) && ack && valid && !state.lock.active
 
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -100,7 +100,7 @@ fun LockSetupScreen(state: UiState, onStart: (Long) -> Unit, onBack: () -> Unit)
                 )
             }
             if (!state.accessibility) Text("Enable the Accessibility service first (Setup guide).", color = MaterialTheme.colorScheme.error)
-            if (!state.instagram && !state.youtube) Text("Enable at least one blocker first.", color = MaterialTheme.colorScheme.error)
+            if (!state.instagram && !state.youtube && !state.adult) Text("Enable at least one blocker first.", color = MaterialTheme.colorScheme.error)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = ack, onCheckedChange = { ack = it })
                 Text("I understand I cannot undo this lock.")

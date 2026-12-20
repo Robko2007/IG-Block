@@ -21,6 +21,7 @@ data class UiState(
     val notifications: Boolean,
     val instagram: Boolean,
     val youtube: Boolean,
+    val adult: Boolean,
     val toast: Boolean,
     val onboarded: Boolean,
 )
@@ -49,12 +50,14 @@ class MainViewModel(private val app: Application) : AndroidViewModel(app) {
         notifications = Health.notificationsGranted(app),
         instagram = lm.instagramEnabled,
         youtube = lm.youtubeEnabled,
+        adult = lm.adultEnabled,
         toast = lm.toastEnabled,
         onboarded = lm.onboarded,
     )
 
     fun setInstagram(v: Boolean) { lm.setInstagramEnabled(v); _ui.value = snapshot() }
     fun setYoutube(v: Boolean) { lm.setYoutubeEnabled(v); _ui.value = snapshot() }
+    fun setAdult(v: Boolean) { lm.setAdultEnabled(v); _ui.value = snapshot() }
     fun setToast(v: Boolean) { lm.setToastEnabled(v); _ui.value = snapshot() }
     fun completeOnboarding() { lm.onboarded = true; _ui.value = snapshot() }
     fun startLock(ms: Long) {

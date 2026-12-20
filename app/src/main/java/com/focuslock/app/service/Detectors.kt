@@ -88,3 +88,35 @@ object WatchdogRules {
         return ADMIN_PHRASES.any { p -> texts.any { it.contains(p) } }
     }
 }
+
+/** Matches adult domains / keywords in a browser address bar (also catches text typed into it). */
+object AdultSiteDetector {
+    /** Known address-bar view ids; queried as "<browser package>:id/<id>". */
+    val URL_BAR_IDS = listOf(
+        "url_bar", "location_bar_edit_text", "mozac_browser_toolbar_url_view",
+        "url_field", "omnibarTextInput", "url_edit_text", "urlbar",
+    )
+
+    private val SUBSTRINGS = listOf(
+        "porn", "hentai", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "spankbang", "chaturbate",
+        "stripchat", "livejasmin", "brazzers", "onlyfans", "rule34", "camsoda", "bongacams", "fapello",
+        "sexvid", "sexcam", "nhentai", "xxxvideo", "nsfw", "camgirl",
+    )
+    private val HOSTS = listOf(
+        "sex.com", "beeg.com", "tube8.com", "motherless.com", "erome.com", "e621.net",
+        "eporner.com", "txxx.com", "tnaflix.com",
+    )
+    private val TLDS = listOf(".xxx", ".porn", ".sex", ".adult")
+
+    /** Returns the matched rule (never the full URL, for privacy) or null. */
+    fun match(raw: String): String? {
+        val t = raw.trim().lowercase()
+        if (t.isEmpty()) return null
+        SUBSTRINGS.firstOrNull { t.contains(it) }?.let { return it }
+        val host = t.substringAfter("://").substringBefore('/').substringBefore('?')
+            .substringBefore('#').substringBefore(':')
+        HOSTS.firstOrNull { host == it || host.endsWith(".$it") }?.let { return it }
+        TLDS.firstOrNull { host.endsWith(it) }?.let { return it }
+        return null
+    }
+}

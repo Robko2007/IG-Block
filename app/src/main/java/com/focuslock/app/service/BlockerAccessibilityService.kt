@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import com.focuslock.app.R
 import com.focuslock.app.core.EventLog
@@ -32,7 +33,9 @@ class BlockerAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // Instagram redirects are harmless (tap the DM tab), so no cooldown: you are ALWAYS sent back to DMs.
     private val igGuard = RedirectGuard(minGapMs = 350, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
-    private val ytGuard = RedirectGuard(minGapMs = 700)
+    // YouTube/adult redirects are harmless taps/launches, so they also never enter a cooldown.
+    private val ytGuard = RedirectGuard(minGapMs = 350, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
+    private val adultGuard = RedirectGuard(minGapMs = 800, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
     private val wdGuard = RedirectGuard(minGapMs = 1500, maxActions = 30, windowMs = 10_000)
     private var lastScan = 0L
     private var lastInfoLog = 0L
@@ -69,7 +72,8 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (!isRelevant(pkg)) return
         val now = SystemClock.elapsedRealtime()
         val className = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) event.className?.toString() else null
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && now - lastScan < SCAN_THROTTLE_MS) {
+        if ((event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) && now - lastScan < SCAN_THROTTLE_MS) {
             // trailing-edge rescan so the last change in a burst is never missed
             rescanPkg = pkg
             handler.removeCallbacks(rescan)
@@ -83,12 +87,17 @@ class BlockerAccessibilityService : AccessibilityService() {
     private fun isRelevant(pkg: String) =
         (pkg == Pkg.INSTAGRAM && lm.instagramEnabled) ||
             (pkg in Pkg.YOUTUBE_SET && lm.youtubeEnabled) ||
+            (pkg in Pkg.BROWSERS && lm.adultEnabled) ||
             pkg in Pkg.SETTINGS_SET
 
     private fun process(pkg: String, className: String?) {
         val root = rootInActiveWindow ?: return
         try {
             if (root.packageName?.toString() != pkg) return
+            if (pkg in Pkg.BROWSERS) {
+                handleBrowser(pkg, root)
+                return
+            }
             val snap = TreeScanner.scan(root)
             when {
                 pkg == Pkg.INSTAGRAM -> handleInstagram(snap)
@@ -143,12 +152,13 @@ class BlockerAccessibilityService : AccessibilityService() {
     private fun handleYoutube(pkg: String, snap: TreeSnapshot, className: String?) {
         when (val v = YouTubeDetector.evaluate(snap, className)) {
             is Verdict.Block -> redirect(
-                pkg, ytGuard, v, snap, "YouTube: Shorts are blocked",
+                // BACK is never used: on the Shorts tab it would close YouTube. Go to the Home tab instead.
+                pkg, ytGuard, v, snap, "Shorts blocked, back to Home",
                 listOf(
-                    { back() },
-                    { clickYoutubeHome() || back() },
-                    { home() },
-                )
+                    { clickYoutubeHome() || openYoutubeHome(pkg) },
+                    { openYoutubeHome(pkg) || clickYoutubeHome() },
+                ),
+                cycle = true,
             )
             is Verdict.Info -> {
                 val now = SystemClock.elapsedRealtime()
@@ -171,6 +181,48 @@ class BlockerAccessibilityService : AccessibilityService() {
         } finally {
             root.recycleCompat()
         }
+    }
+
+    private fun openYoutubeHome(pkg: String): Boolean = try {
+        startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/"))
+                .setPackage(pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        true
+    } catch (e: Exception) {
+        false
+    }
+
+    // ---- Adult sites -----------------------------------------------------------------------------
+    private fun handleBrowser(pkg: String, root: AccessibilityNodeInfo) {
+        var matched: String? = null
+        for (id in AdultSiteDetector.URL_BAR_IDS) {
+            val nodes = root.findAccessibilityNodeInfosByViewId("$pkg:id/$id") ?: continue
+            for (n in nodes) {
+                val t = n.text?.toString()
+                if (matched == null && !t.isNullOrBlank()) matched = AdultSiteDetector.match(t)
+                n.recycleCompat()
+            }
+            if (matched != null) break
+        }
+        val m = matched ?: return
+        redirect(
+            pkg, adultGuard, Verdict.Block("Adult site", m), TreeSnapshot(emptyList()), "Adult site blocked",
+            listOf({ openSafePage(pkg) }, { home() }),
+        )
+    }
+
+    /** Replaces the visible tab with a harmless page in the same browser. */
+    private fun openSafePage(pkg: String): Boolean = try {
+        startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/"))
+                .setPackage(pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        true
+    } catch (e: Exception) {
+        false
     }
 
     // ---- shared redirect ------------------------------------------------------------------------
@@ -197,7 +249,6 @@ class BlockerAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun back() = performGlobalAction(GLOBAL_ACTION_BACK)
     private fun home() = performGlobalAction(GLOBAL_ACTION_HOME)
 
     // ---- watchdog ---------------------------------------------------------------------------------
