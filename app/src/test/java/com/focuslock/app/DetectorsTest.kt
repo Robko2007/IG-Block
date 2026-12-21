@@ -57,6 +57,12 @@ class DetectorsTest {
         assertTrue(v is Verdict.Block)
     }
 
+    @Test fun youtubeBigReelClassIsPlayer() {
+        val pager = NodeInfo("pager", "com.google.android.apps.youtube.ReelWatchPager", null, null, false, null, null, 2000)
+        val v = YouTubeDetector.evaluate(TreeSnapshot(listOf(pager), screenH = 2340), null)
+        assertTrue(v is Verdict.Block)
+    }
+
     @Test fun youtubeNormalScreenUnknown() {
         val v = YouTubeDetector.evaluate(TreeSnapshot(listOf(n("watch_list"), n(text = "Home"))), null)
         assertEquals(Verdict.Unknown, v)

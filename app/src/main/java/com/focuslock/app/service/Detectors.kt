@@ -52,6 +52,7 @@ object YouTubeDetector {
     private val PLAYER = listOf(
         "reel_player", "reel_watch", "shorts_player", "reel_recycler", "reel_time_bar",
         "reel_progress", "reel_channel_bar", "shorts_container", "shorts_video",
+        "reel", "shorts",
     )
     private val SHELF = listOf("reel_shelf", "shorts_shelf", "reel_item_shelf")
 
@@ -64,9 +65,14 @@ object YouTubeDetector {
         if ("shorts" in sel) return Verdict.Block("Shorts tab", "selected:shorts")
         if (className != null && (className.contains("shorts", true) || className.contains("reel", true)))
             return Verdict.Block("Shorts activity", className)
+        val isBig = { n: NodeInfo -> n.boundsH < 0 || s.screenH <= 0 || n.boundsH >= s.screenH * 0.6 }
+        // A large view whose CLASS NAME mentions Reel/Shorts (custom pager views) is also the player.
+        s.nodes.firstOrNull { n ->
+            isBig(n) && n.cls?.let { it.contains("Reel", true) || it.contains("Shorts", true) } == true
+        }?.let { return Verdict.Block("Shorts view class", "${it.cls?.substringAfterLast('.')} h=${it.boundsH}/${s.screenH}") }
         val hits = s.idHits(PLAYER)
         if (hits.isNotEmpty()) {
-            val big = hits.firstOrNull { it.boundsH < 0 || s.screenH <= 0 || it.boundsH >= s.screenH * 0.6 }
+            val big = hits.firstOrNull(isBig)
             if (big != null) return Verdict.Block("Shorts player", "${big.id} h=${big.boundsH}/${s.screenH}")
             val distinct = hits.mapNotNull { it.id }.toSet()
             val homeSelected = sel.any { it == "home" || it == "domov" }

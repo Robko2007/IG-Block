@@ -46,6 +46,7 @@ class BlockerAccessibilityService : AccessibilityService() {
     private var ytIgnoreUntil = 0L
     private var lastArmLog = 0L
     private var lastIdleLog = 0L
+    private var lastArmedMissLog = 0L
     private var rescanPkg: String? = null
     private val appLabel by lazy { getString(R.string.app_name).lowercase() }
 
@@ -80,7 +81,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (pkg in Pkg.YOUTUBE_SET) {
             when (event.eventType) {
                 AccessibilityEvent.TYPE_VIEW_CLICKED -> armYoutube(pkg, "click", 5000, event)
-                AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> { armYoutube(pkg, "touch", 1500, event); return }
+                AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> { armYoutube(pkg, "touch", 3000, event); return }
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                     val c = event.className?.toString().orEmpty()
                     if (c.contains("shorts", true) || c.contains("reel", true)) armYoutube(pkg, "activity", 5000, event)
@@ -199,7 +200,17 @@ class BlockerAccessibilityService : AccessibilityService() {
                     EventLog.add(pkg, "INFO", v.message)
                 }
             }
-            else -> Unit
+            else -> {
+                // Armed (user just tapped) but nothing matched: leave a hint to tune the detector.
+                val now = SystemClock.elapsedRealtime()
+                if (now <= ytArmedUntil && now - lastArmedMissLog > 4000) {
+                    lastArmedMissLog = now
+                    val hint = snap.nodes
+                        .filter { n -> n.id?.let { it.contains("reel", true) || it.contains("short", true) } == true }
+                        .take(8).joinToString(",") { "${it.id}:${it.boundsH}" }
+                    EventLog.add(pkg, "INFO", "Tapped, no Shorts match (screenH=${snap.screenH}) ids: $hint")
+                }
+            }
         }
     }
 
