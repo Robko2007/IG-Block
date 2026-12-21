@@ -33,14 +33,19 @@ class BlockerAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // Instagram redirects are harmless (tap the DM tab), so no cooldown: you are ALWAYS sent back to DMs.
     private val igGuard = RedirectGuard(minGapMs = 350, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
-    // Adult-site redirects are harmless launches, so no cooldown. YouTube keeps a safety valve (5 actions / 10 s -> 10 s pause)
-    // so that a wrong detection can never trap you in a reload loop.
-    private val ytGuard = RedirectGuard(minGapMs = 700, maxActions = 5, windowMs = 10_000, cooldownMs = 10_000)
+    // YouTube is only acted on after a user tap (see ytArmedUntil), so redirects can never self-sustain: no cooldown.
+    private val ytGuard = RedirectGuard(minGapMs = 700, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
     private val adultGuard = RedirectGuard(minGapMs = 800, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
     private val wdGuard = RedirectGuard(minGapMs = 1500, maxActions = 30, windowMs = 10_000)
     private var lastScan = 0L
     private var lastInfoLog = 0L
     private var lastToast = 0L
+    // YouTube "armed" state: Shorts are only blocked right AFTER the user tapped something.
+    private var ytArmedUntil = 0L
+    private var ytRetries = 0
+    private var ytIgnoreUntil = 0L
+    private var lastArmLog = 0L
+    private var lastIdleLog = 0L
     private var rescanPkg: String? = null
     private val appLabel by lazy { getString(R.string.app_name).lowercase() }
 
@@ -72,6 +77,16 @@ class BlockerAccessibilityService : AccessibilityService() {
         if (pkg == packageName) return
         if (!isRelevant(pkg)) return
         val now = SystemClock.elapsedRealtime()
+        if (pkg in Pkg.YOUTUBE_SET) {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_VIEW_CLICKED -> armYoutube(pkg, "click", 5000, event)
+                AccessibilityEvent.TYPE_TOUCH_INTERACTION_END -> { armYoutube(pkg, "touch", 1500, event); return }
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                    val c = event.className?.toString().orEmpty()
+                    if (c.contains("shorts", true) || c.contains("reel", true)) armYoutube(pkg, "activity", 5000, event)
+                }
+            }
+        }
         val className = if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) event.className?.toString() else null
         if ((event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
                 event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) && now - lastScan < SCAN_THROTTLE_MS) {
@@ -152,15 +167,31 @@ class BlockerAccessibilityService : AccessibilityService() {
     // ---- YouTube: no Shorts --------------------------------------------------------------------
     private fun handleYoutube(pkg: String, snap: TreeSnapshot, className: String?) {
         when (val v = YouTubeDetector.evaluate(snap, className)) {
-            is Verdict.Block -> redirect(
-                // BACK is never used: on the Shorts tab it would close YouTube. Go to the Home tab instead.
-                pkg, ytGuard, v, snap, "Shorts blocked, back to Home",
-                listOf(
-                    { clickYoutubeHome() || openYoutubeHome(pkg) },
-                    { openYoutubeHome(pkg) || clickYoutubeHome() },
-                ),
-                cycle = true,
-            )
+            is Verdict.Block -> {
+                val now = SystemClock.elapsedRealtime()
+                if (now > ytArmedUntil) {
+                    // Home/idle: no tap happened, so whatever matched is not an opened Short.
+                    if (now - lastIdleLog > 15_000) {
+                        lastIdleLog = now
+                        EventLog.add(pkg, "INFO", "Shorts evidence ignored (no tap): ${v.surface} ${v.evidence}")
+                    }
+                    return
+                }
+                ytIgnoreUntil = now + 1200 // our own Home tap must not re-arm us
+                val acted = redirect(
+                    // BACK is never used: on the Shorts tab it would close YouTube. Go to the Home tab instead.
+                    pkg, ytGuard, v, snap, "Shorts blocked, back to Home",
+                    listOf(
+                        { clickYoutubeHome() || openYoutubeHome(pkg) },
+                        { openYoutubeHome(pkg) || clickYoutubeHome() },
+                    ),
+                    cycle = true,
+                )
+                if (acted) {
+                    ytRetries--
+                    ytArmedUntil = if (ytRetries <= 0) 0 else now + 3000
+                }
+            }
             is Verdict.Info -> {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastInfoLog > 30_000) {
@@ -181,6 +212,18 @@ class BlockerAccessibilityService : AccessibilityService() {
             TreeScanner.click(n)
         } finally {
             root.recycleCompat()
+        }
+    }
+
+    private fun armYoutube(pkg: String, src: String, ms: Long, event: AccessibilityEvent) {
+        val now = SystemClock.elapsedRealtime()
+        if (src != "activity" && now < ytIgnoreUntil) return
+        ytArmedUntil = maxOf(ytArmedUntil, now + ms)
+        ytRetries = 3
+        if (src == "click" && now - lastArmLog > 2000) {
+            lastArmLog = now
+            val what = (event.contentDescription ?: event.text?.joinToString(" ") ?: "").toString().take(80)
+            EventLog.add(pkg, "ARM", "tap on ${event.className?.toString()?.substringAfterLast('.')} $what")
         }
     }
 
@@ -230,12 +273,12 @@ class BlockerAccessibilityService : AccessibilityService() {
     private fun redirect(
         pkg: String, guard: RedirectGuard, v: Verdict.Block, snap: TreeSnapshot,
         toast: String, steps: List<() -> Boolean>, cycle: Boolean = false,
-    ) {
+    ): Boolean {
         when (guard.tryAcquire(SystemClock.elapsedRealtime())) {
-            RedirectGuard.Result.DEBOUNCED, RedirectGuard.Result.COOLDOWN -> { EventLog.countDebounce(); return }
+            RedirectGuard.Result.DEBOUNCED, RedirectGuard.Result.COOLDOWN -> { EventLog.countDebounce(); return false }
             RedirectGuard.Result.TRIPPED -> {
                 EventLog.add(pkg, "LOOP_GUARD", "Too many redirects, pausing 15s. surface=${v.surface}")
-                return
+                return false
             }
             RedirectGuard.Result.GO -> Unit
         }
@@ -248,6 +291,7 @@ class BlockerAccessibilityService : AccessibilityService() {
             lastToast = nowT
             Toast.makeText(applicationContext, toast, Toast.LENGTH_SHORT).show()
         }
+        return true
     }
 
     private fun home() = performGlobalAction(GLOBAL_ACTION_HOME)
