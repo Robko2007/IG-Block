@@ -55,11 +55,24 @@ object YouTubeDetector {
     )
     private val SHELF = listOf("reel_shelf", "shorts_shelf", "reel_item_shelf")
 
+    /**
+     * The Shorts SHELF on Home reuses "reel_*" ids, so ids alone are not enough. A marker counts as the player only
+     * when its view covers most of the screen (>= 60 % of the height). Small markers on Home are ignored.
+     */
     fun evaluate(s: TreeSnapshot, className: String?): Verdict {
-        s.firstIdContaining(PLAYER)?.let { return Verdict.Block("Shorts player", it) }
+        val sel = s.selectedLabels
+        if ("shorts" in sel) return Verdict.Block("Shorts tab", "selected:shorts")
         if (className != null && (className.contains("shorts", true) || className.contains("reel", true)))
             return Verdict.Block("Shorts activity", className)
-        if (s.selectedLabels.contains("shorts")) return Verdict.Block("Shorts tab", "selected:shorts")
+        val hits = s.idHits(PLAYER)
+        if (hits.isNotEmpty()) {
+            val big = hits.firstOrNull { it.boundsH < 0 || s.screenH <= 0 || it.boundsH >= s.screenH * 0.6 }
+            if (big != null) return Verdict.Block("Shorts player", "${big.id} h=${big.boundsH}/${s.screenH}")
+            val distinct = hits.mapNotNull { it.id }.toSet()
+            val homeSelected = sel.any { it == "home" || it == "domov" }
+            if (!homeSelected && distinct.size >= 3) return Verdict.Block("Shorts player (multi)", distinct.joinToString(","))
+            return Verdict.Info("Small Shorts markers (${distinct.first()}) ignored: this is the shelf, not the player")
+        }
         s.firstIdContaining(SHELF)?.let { return Verdict.Info("Shorts shelf visible ($it); only opening it is intercepted") }
         return Verdict.Unknown
     }

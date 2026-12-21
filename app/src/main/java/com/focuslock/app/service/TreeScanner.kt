@@ -1,42 +1,51 @@
 package com.focuslock.app.service
 
+import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 
 @Suppress("DEPRECATION")
 fun AccessibilityNodeInfo.recycleCompat() = recycle()
 
 object TreeScanner {
+    private class Item(val node: AccessibilityNodeInfo, val parentId: String?, val parentLabel: String?)
+
     /**
      * Walks the VISIBLE part of the tree (bounded). Invisible subtrees (e.g. off-screen pager pages) are skipped,
-     * which is both faster and avoids false matches. The root is NOT recycled.
+     * which is both faster and avoids false matches. Also records node heights (to tell a small Shorts shelf from the
+     * full-screen Shorts player). The root is NOT recycled.
      */
     fun scan(root: AccessibilityNodeInfo, maxNodes: Int = 450): TreeSnapshot {
         val out = ArrayList<NodeInfo>()
-        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, String?>>()
-        stack.addLast(root to null)
+        val stack = ArrayDeque<Item>()
+        val rect = Rect()
+        root.getBoundsInScreen(rect)
+        val screenH = rect.height()
+        stack.addLast(Item(root, null, null))
         while (stack.isNotEmpty() && out.size < maxNodes) {
-            val (n, parentId) = stack.removeLast()
+            val item = stack.removeLast()
+            val n = item.node
             if (n !== root && !n.isVisibleToUser) {
                 n.recycleCompat()
                 continue
             }
             val id = n.viewIdResourceName?.substringAfter(":id/")
+            val text = n.text?.toString()
+            val desc = n.contentDescription?.toString()
+            n.getBoundsInScreen(rect)
             out.add(
                 NodeInfo(
-                    id = id,
-                    cls = n.className?.toString(),
-                    text = n.text?.toString(),
-                    desc = n.contentDescription?.toString(),
-                    selected = n.isSelected,
-                    parentId = parentId,
+                    id = id, cls = n.className?.toString(), text = text, desc = desc,
+                    selected = n.isSelected, parentId = item.parentId, parentLabel = item.parentLabel,
+                    boundsH = rect.height(),
                 )
             )
-            val childParent = id ?: parentId
-            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it to childParent) }
+            val label = (desc ?: text)?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val childParent = id ?: item.parentId
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(Item(it, childParent, label)) }
             if (n !== root) n.recycleCompat()
         }
-        stack.forEach { if (it.first !== root) it.first.recycleCompat() }
-        return TreeSnapshot(out)
+        stack.forEach { if (it.node !== root) it.node.recycleCompat() }
+        return TreeSnapshot(out, screenH)
     }
 
     /** First node matching [pred]; caller owns (and may recycle) the result. */

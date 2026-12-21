@@ -45,6 +45,18 @@ class DetectorsTest {
         assertTrue(v is Verdict.Block)
     }
 
+    @Test fun youtubeShelfOnHomeIsNotBlocked() {
+        val shelf = NodeInfo("reel_recycler_view", null, null, null, false, null, null, 520)
+        val v = YouTubeDetector.evaluate(TreeSnapshot(listOf(shelf), screenH = 2340), null)
+        assertTrue(v is Verdict.Info)
+    }
+
+    @Test fun youtubeFullScreenPlayerIsBlocked() {
+        val player = NodeInfo("reel_player_page_container", null, null, null, false, null, null, 2200)
+        val v = YouTubeDetector.evaluate(TreeSnapshot(listOf(player), screenH = 2340), null)
+        assertTrue(v is Verdict.Block)
+    }
+
     @Test fun youtubeNormalScreenUnknown() {
         val v = YouTubeDetector.evaluate(TreeSnapshot(listOf(n("watch_list"), n(text = "Home"))), null)
         assertEquals(Verdict.Unknown, v)

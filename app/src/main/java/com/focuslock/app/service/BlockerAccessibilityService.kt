@@ -33,8 +33,9 @@ class BlockerAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     // Instagram redirects are harmless (tap the DM tab), so no cooldown: you are ALWAYS sent back to DMs.
     private val igGuard = RedirectGuard(minGapMs = 350, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
-    // YouTube/adult redirects are harmless taps/launches, so they also never enter a cooldown.
-    private val ytGuard = RedirectGuard(minGapMs = 350, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
+    // Adult-site redirects are harmless launches, so no cooldown. YouTube keeps a safety valve (5 actions / 10 s -> 10 s pause)
+    // so that a wrong detection can never trap you in a reload loop.
+    private val ytGuard = RedirectGuard(minGapMs = 700, maxActions = 5, windowMs = 10_000, cooldownMs = 10_000)
     private val adultGuard = RedirectGuard(minGapMs = 800, maxActions = Int.MAX_VALUE, windowMs = 10_000, cooldownMs = 0)
     private val wdGuard = RedirectGuard(minGapMs = 1500, maxActions = 30, windowMs = 10_000)
     private var lastScan = 0L
@@ -292,7 +293,7 @@ class BlockerAccessibilityService : AccessibilityService() {
                 .filter { it.id != null || !it.text.isNullOrBlank() || !it.desc.isNullOrBlank() }
                 .take(80)
                 .joinToString("¶") {
-                    "${if (it.selected) "*" else " "} ${it.id ?: "-"} | ${it.cls?.substringAfterLast('.')} | ${it.text.orEmpty()} | ${it.desc.orEmpty()}"
+                    "${if (it.selected) "*" else " "} ${it.id ?: "-"} | ${it.cls?.substringAfterLast('.')} | ${it.text.orEmpty()} | ${it.desc.orEmpty()} | h=${it.boundsH}"
                 }
             EventLog.add(root.packageName?.toString() ?: "?", "TREE", lines)
             lines
