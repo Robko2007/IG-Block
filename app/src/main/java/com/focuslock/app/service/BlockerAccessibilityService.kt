@@ -179,15 +179,26 @@ class BlockerAccessibilityService : AccessibilityService() {
                     return
                 }
                 ytIgnoreUntil = now + 1200 // our own Home tap must not re-arm us
-                val acted = redirect(
-                    // BACK is never used: on the Shorts tab it would close YouTube. Go to the Home tab instead.
-                    pkg, ytGuard, v, snap, "Shorts blocked, back to Home",
-                    listOf(
-                        { clickYoutubeHome() || openYoutubeHome(pkg) },
-                        { openYoutubeHome(pkg) || clickYoutubeHome() },
-                    ),
-                    cycle = true,
+                // Short opened FROM Home: Home is still underneath, so ONE Back returns to it (tapping the already
+                // selected Home tab would do nothing). On the Shorts tab Back would close YouTube, so there we tap Home.
+                val sel = snap.selectedLabels
+                val backSafe = "shorts" !in sel &&
+                    (snap.ids.any { it.contains("browse_fragment") } || sel.any { it == "home" || it == "domov" })
+                val homeSteps = listOf<() -> Boolean>(
+                    { clickYoutubeHome() || openYoutubeHome(pkg) },
+                    { openYoutubeHome(pkg) || clickYoutubeHome() },
                 )
+                val acted = if (backSafe) {
+                    redirect(
+                        pkg, ytGuard, v.copy(evidence = v.evidence + " [back]"), snap, "Short closed",
+                        listOf({ back() }, homeSteps[0]), cycle = false,
+                    )
+                } else {
+                    redirect(
+                        pkg, ytGuard, v.copy(evidence = v.evidence + " [home-tab]"), snap, "Shorts blocked, back to Home",
+                        homeSteps, cycle = true,
+                    )
+                }
                 if (acted) {
                     ytRetries--
                     ytArmedUntil = if (ytRetries <= 0) 0 else now + 3000
@@ -305,6 +316,7 @@ class BlockerAccessibilityService : AccessibilityService() {
         return true
     }
 
+    private fun back() = performGlobalAction(GLOBAL_ACTION_BACK)
     private fun home() = performGlobalAction(GLOBAL_ACTION_HOME)
 
     // ---- watchdog ---------------------------------------------------------------------------------
